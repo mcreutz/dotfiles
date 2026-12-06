@@ -76,35 +76,34 @@ alias ple="ls ~/Library/Caches/pypoetry/virtualenvs"
 alias gs='git switch $(git branch | fzf)'
 
 # devcontainers -----------------------------------------------------
-# Path of GitHub clones dir on this machine; the devcontainer mounts own skills from it. Different on private and work machines.
+# Path of GitHub clones dir on this machine; holds agents-playground. Different on private and work machines.
+export GH_CLONES_DIR=$HOME/git
+[ -d "$GH_CLONES_DIR" ] || GH_CLONES_DIR=$HOME/devel/github
+alias dccc="$GH_CLONES_DIR/agents-playground/.devcontainer/launch claude"
+alias dcb="$GH_CLONES_DIR/agents-playground/.devcontainer/launch bash"
+alias dct3="$GH_CLONES_DIR/agents-playground/.devcontainer/launch --pair"
+alias dcorca="$GH_CLONES_DIR/agents-playground/.devcontainer/launch --orca"
+
+# sbx -----------------------------------------------------
 export GH_CLONES_DIR=$HOME/git
 [ -d "$GH_CLONES_DIR" ] || GH_CLONES_DIR=$HOME/devel/github
 
-_dc() {
-  # Parse -r/--rebuild.
-  local build_args=() up_args=()
-  case "$1" in
-    -r|--rebuild) build_args=(); up_args=(--remove-existing-container); shift ;;
-  esac
-
-  # Merge config, build the base image, and start the repo container.
-  jq -s '.[0] as $base | .[1] as $repo | $base * $repo
-    | .mounts = ($base.mounts + $repo.mounts)' \
-    <(sed '/^[[:space:]]*\/\//d' .devcontainer/devcontainer.base.jsonc) \
-    <(sed '/^[[:space:]]*\/\//d' .devcontainer/devcontainer.repo.jsonc) \
-    > .devcontainer/devcontainer.json || return 1
-  docker build "${build_args[@]}" -f .devcontainer/Dockerfile.base -t agents-devcontainer:latest . || return 1
-  devcontainer up "${up_args[@]}" || return 1
-  devcontainer exec "$@"
+# Each takes -r as first option, to rebuild the sbx sandbox first.
+_sbup() {  # Starts the sbx sandbox
+  local env="$GH_CLONES_DIR/monobot/.sbx"
+  [[ $1 == -r ]] && sbx env rm --force "$env"
+  sbx env run --detach "$env"
 }
 
-dcb()  { _dc "$@" bash; }                                  # shell into bash
-dccc() { _dc "$@" claude --dangerously-skip-permissions; } # run claude
-dccx() {                                                   # run Codex
-  _dc "$@" env TERM=xterm-256color COLORTERM=truecolor \
-    codex --dangerously-bypass-approvals-and-sandbox
+sbcc() {  # Claude Code in the sbx sandbox, in this repo folder
+  _sbup "$1" || return
+  [[ $1 == -r ]] && shift
+  sbx exec -it -w "$PWD" monobot claude "$@"
 }
-dcoc() { _dc "$@" opencode; }                              # run OpenCode
+
+sbccr() { sbcc "$@" --continue; }  # Like sbcc, but resumes the last session in this folder
+
+sbb() { _sbup "$1" && sbx exec -it -w "$PWD" monobot bash; }  # Shell in the sbx sandbox, in this folder
 
 # atuin -----------------------------------------------------
 eval "$(atuin init zsh)"
